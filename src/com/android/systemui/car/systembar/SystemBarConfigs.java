@@ -319,7 +319,7 @@ public class SystemBarConfigs {
     private void checkSystemBarEnabledForNotificationPanel() throws RuntimeException {
         String notificationPanelMediatorName =
                 mResources.getString(R.string.config_notificationPanelViewMediator);
-        if (notificationPanelMediatorName == null) {
+        if (notificationPanelMediatorName == null || notificationPanelMediatorName.isEmpty() || notificationPanelMediatorName.equals("") || notificationPanelMediatorName.equals("null")) {
             return;
         }
 
