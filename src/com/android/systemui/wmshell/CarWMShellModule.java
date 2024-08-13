@@ -31,6 +31,7 @@ import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.dagger.DynamicOverride;
+import com.android.wm.shell.dagger.pip.PipModule;
 import com.android.wm.shell.dagger.WMShellBaseModule;
 import com.android.wm.shell.dagger.WMSingleton;
 import com.android.wm.shell.fullscreen.FullscreenTaskListener;
@@ -46,7 +47,7 @@ import dagger.Module;
 import dagger.Provides;
 
 /** Provides dependencies from {@link com.android.wm.shell} for CarSystemUI. */
-@Module(includes = WMShellBaseModule.class)
+@Module(includes = { WMShellBaseModule.class, PipModule.class})
 public abstract class CarWMShellModule {
 
     @WMSingleton
@@ -72,8 +73,8 @@ public abstract class CarWMShellModule {
         return Optional.empty();
     }
 
-    @BindsOptionalOf
-    abstract Pip optionalPip();
+    // @BindsOptionalOf
+    // abstract Pip optionalPip();
 
     @WMSingleton
     @Provides
