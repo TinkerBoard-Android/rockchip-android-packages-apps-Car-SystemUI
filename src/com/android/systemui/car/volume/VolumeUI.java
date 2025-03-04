@@ -15,9 +15,10 @@
  */
 
 package com.android.systemui.car.volume;
-
+import static android.car.media.CarAudioManager.AUDIO_FEATURE_DYNAMIC_ROUTING;
 import static android.car.media.CarAudioManager.AUDIO_FEATURE_VOLUME_GROUP_EVENTS;
 import static android.car.media.CarAudioManager.INVALID_AUDIO_ZONE;
+import static android.car.media.CarAudioManager.PRIMARY_AUDIO_ZONE;
 import static android.car.media.CarVolumeGroupEvent.EXTRA_INFO_SHOW_UI;
 import static android.car.media.CarVolumeGroupEvent.EXTRA_INFO_VOLUME_INDEX_CHANGED_BY_AUDIO_SYSTEM;
 
@@ -75,6 +76,9 @@ public class VolumeUI implements CoreStartable {
                 }
 
                 private void handleVolumeCallback(int zoneId, int flags) {
+                    if (!mCarAudioManager.isAudioFeatureEnabled(AUDIO_FEATURE_DYNAMIC_ROUTING)) {
+                        mAudioZoneId = PRIMARY_AUDIO_ZONE;
+                    }
                     if (mAudioZoneId != zoneId || (flags & AudioManager.FLAG_SHOW_UI) == 0) {
                         // only initialize for current audio zone when show requested
                         return;
@@ -224,18 +228,21 @@ public class VolumeUI implements CoreStartable {
         CarOccupantZoneManager.OccupantZoneInfo info =
                 mCarOccupantZoneManager.getOccupantZoneForUser(mUserTracker.getUserHandle());
         if (info != null) {
-            int newAudioZoneId = mCarOccupantZoneManager.getAudioZoneIdForOccupant(info);
-            if (newAudioZoneId == INVALID_AUDIO_ZONE) {
-                Log.i(TAG, "Now no AudioZone found for user, disabling volume ui and return!.");
-                return;
+            if (mCarAudioManager.isAudioFeatureEnabled(AUDIO_FEATURE_DYNAMIC_ROUTING)) {
+                int newAudioZoneId = mCarOccupantZoneManager.getAudioZoneIdForOccupant(info);
+                if (newAudioZoneId == INVALID_AUDIO_ZONE) {
+                    Log.i(TAG, "Now no AudioZone found for user, disabling volume ui and return!.");
+                    return;
+                }
+                if (newAudioZoneId != mAudioZoneId) {
+                    Log.i(TAG, "AudioZone(" + mAudioZoneId + ") changed to " + newAudioZoneId + ", re-registering callbacks.");
+                    mAudioZoneId = newAudioZoneId;
+                    unregistarCarAudioManagerCallbacks();
+                } else {
+                    return;
+                }
             }
-            if (newAudioZoneId != mAudioZoneId) {
-                Log.i(TAG, "AudioZone(" + mAudioZoneId + ") changed to " + newAudioZoneId + ", re-registering callbacks.");
-                mAudioZoneId = newAudioZoneId;
-                unregistarCarAudioManagerCallbacks();
-            } else {
-                return;
-            }
+
             if (mCarAudioManager.isAudioFeatureEnabled(AUDIO_FEATURE_VOLUME_GROUP_EVENTS)) {
                 Log.d(TAG, "Registering mCarVolumeGroupEventCallback.");
                 mCarAudioManager.registerCarVolumeGroupEventCallback(mExecutor,

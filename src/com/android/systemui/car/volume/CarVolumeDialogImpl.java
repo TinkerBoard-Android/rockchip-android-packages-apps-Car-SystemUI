@@ -16,9 +16,11 @@
 
 package com.android.systemui.car.volume;
 
+import static android.car.media.CarAudioManager.AUDIO_FEATURE_DYNAMIC_ROUTING;
 import static android.car.media.CarAudioManager.AUDIO_FEATURE_VOLUME_GROUP_EVENTS;
 import static android.car.media.CarAudioManager.AUDIO_FEATURE_VOLUME_GROUP_MUTING;
 import static android.car.media.CarAudioManager.INVALID_AUDIO_ZONE;
+import static android.car.media.CarAudioManager.PRIMARY_AUDIO_ZONE;
 import static android.car.media.CarVolumeGroupEvent.EVENT_TYPE_MUTE_CHANGED;
 import static android.car.media.CarVolumeGroupEvent.EVENT_TYPE_VOLUME_GAIN_INDEX_CHANGED;
 import static android.car.media.CarVolumeGroupEvent.EVENT_TYPE_VOLUME_MAX_INDEX_CHANGED;
@@ -70,6 +72,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.SeekBar;
 import android.widget.SeekBar.OnSeekBarChangeListener;
+import android.media.AudioManager;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -131,6 +134,7 @@ public class CarVolumeDialogImpl
     private RecyclerView mListView;
     private CarVolumeItemAdapter mVolumeItemsAdapter;
     private CarAudioManager mCarAudioManager;
+    private final AudioManager mAudioManager;
     private int mAudioZoneId = INVALID_AUDIO_ZONE;
     private boolean mHovering;
     private int mCurrentlyDisplayingGroupId;
@@ -140,6 +144,14 @@ public class CarVolumeDialogImpl
     private View mExpandIcon;
     private boolean mHomeButtonPressedBroadcastReceiverRegistered;
     private boolean mIsUiModeNight;
+    private int mLegacyGroupId;
+    // For legacy stream type based volume control.
+    // Values in STREAM_TYPES and STREAM_TYPE_USAGES should be aligned.
+    static final int[] STREAM_TYPES = new int[] {
+            AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_ALARM,
+            AudioManager.STREAM_RING
+    };
 
     private final CarAudioManager.CarVolumeCallback mVolumeChangeCallback =
             new CarAudioManager.CarVolumeCallback() {
@@ -164,6 +176,8 @@ public class CarVolumeDialogImpl
                     if (zoneId != mAudioZoneId) {
                         return;
                     }
+
+                    mLegacyGroupId = groupId;
                     List<Integer> extraInfos = CarVolumeGroupEvent.convertFlagsToExtraInfo(flags,
                             eventTypes);
                     if (mCarAudioManager != null) {
@@ -197,10 +211,15 @@ public class CarVolumeDialogImpl
                             mAudioZoneId = carOccupantZoneManager.getAudioZoneIdForOccupant(info);
                         }
                     }
+                    mCarAudioManager = (CarAudioManager) car.getCarManager(Car.AUDIO_SERVICE);
+                    if (mCarAudioManager != null
+                        && !mCarAudioManager.isAudioFeatureEnabled(AUDIO_FEATURE_DYNAMIC_ROUTING)) {
+                        mAudioZoneId = PRIMARY_AUDIO_ZONE;
+                    }
+
                     if (mAudioZoneId == INVALID_AUDIO_ZONE) {
                         return;
                     }
-                    mCarAudioManager = (CarAudioManager) car.getCarManager(Car.AUDIO_SERVICE);
                     if (mCarAudioManager != null) {
                         int volumeGroupCount = mCarAudioManager.getVolumeGroupCount(mAudioZoneId);
                         // Populates volume slider items from volume groups to UI.
@@ -279,6 +298,8 @@ public class CarVolumeDialogImpl
         mUiModeManager = mContext.getSystemService(UiModeManager.class);
         mIsUiModeNight = mContext.getResources().getConfiguration().isNightModeActive();
         mExecutor = context.getMainExecutor();
+        mAudioManager = (AudioManager) mContext.getSystemService(
+                Context.AUDIO_SERVICE);
     }
 
     private static int getSeekbarValue(CarAudioManager carAudioManager, int volumeZoneId,
@@ -867,10 +888,26 @@ public class CarVolumeDialogImpl
 
     private void updateVolumePreference(CarVolumeGroupInfo groupInfo, int eventTypes,
             List<Integer> extraInfos) {
-        boolean isMuted = groupInfo.isMuted();
-        int groupId = groupInfo.getId();
-        int maxIndex = groupInfo.getMaxVolumeGainIndex();
-        int value = groupInfo.getVolumeGainIndex();
+        int groupId;
+        int currentVolume;
+        int minVolume;
+        int maxVolume;
+        boolean isMuted;
+
+        if (groupInfo == null) {
+            groupId = mLegacyGroupId;
+            int streamType = STREAM_TYPES[groupId];
+            currentVolume = mAudioManager.getStreamVolume(streamType);
+            minVolume = mAudioManager.getStreamMinVolume(streamType);
+            maxVolume = mAudioManager.getStreamMaxVolume(streamType);
+            isMuted = mAudioManager.isStreamMute(streamType);
+        } else {
+            currentVolume = groupInfo.getVolumeGainIndex();
+            minVolume = groupInfo.getMinVolumeGainIndex();
+            maxVolume = groupInfo.getMaxVolumeGainIndex();
+            isMuted = groupInfo.isMuted();
+            groupId = groupInfo.getId();
+        }
 
         VolumeItem volumeItem = mAvailableVolumeItems.get(groupId);
         boolean isShowing = mCarVolumeLineItems.stream().anyMatch(
@@ -878,15 +915,15 @@ public class CarVolumeDialogImpl
 
         if (isShowing) {
             if ((eventTypes & EVENT_TYPE_VOLUME_GAIN_INDEX_CHANGED) != 0) {
-                volumeItem.mCarVolumeItem.setProgress(value);
-                volumeItem.mProgress = value;
+                volumeItem.mCarVolumeItem.setProgress(currentVolume);
+                volumeItem.mProgress = currentVolume;
             }
             if ((eventTypes & EVENT_TYPE_MUTE_CHANGED) != 0) {
                 volumeItem.mCarVolumeItem.setIsMuted(isMuted);
                 volumeItem.mIsMuted = isMuted;
             }
             if ((eventTypes & EVENT_TYPE_VOLUME_MAX_INDEX_CHANGED) != 0) {
-                volumeItem.mCarVolumeItem.setMax(maxIndex);
+                volumeItem.mCarVolumeItem.setMax(maxVolume);
             }
         }
 
